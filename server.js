@@ -463,7 +463,7 @@ function loadCache() {
     scannedAt = raw.scannedAt || 0;
     totals = raw.totals || totals;
     junkResult = raw.junkResult || [];
-    bigFiles = raw.bigFiles || [];
+    bigFiles = (raw.bigFiles || []).map((f) => ({ ...f, advice: adviseBigFile(f.path) }));
     dirSizes = new Map(Object.entries(raw.dirs || {}));
     extMap = new Map((raw.extStats || []).map((e) => [e.ext, { bytes: e.bytes, count: e.count }]));
     progress.phase = 'done';
@@ -528,6 +528,16 @@ const BIG_FILE_RULES = [
     test: (p) => /\\[^\\]*-updater\\/i.test(p) && /\.(exe|msi|zip|7z)$/i.test(p),
     level: 'safe', why: '软件自动更新时下载的安装包，装完它自己不会清理',
     action: '可以直接删，下次更新会重新下载',
+  },
+  {
+    test: (p) => /\\Temp\\/i.test(p) && /\.(exe|msi)$/i.test(p),
+    level: 'safe', why: 'Temp 目录里的安装包，装完就没用了，系统迟早也会自己清',
+    action: '可以直接删',
+  },
+  {
+    test: (p) => /(setup|install|安装|update)/i.test((p.split('\\').pop() || '')) && /\.(exe|msi)$/i.test(p),
+    level: 'caution', why: '从文件名看是个安装包，装完之后本身就没用了',
+    action: '确认已经装好就可以删',
   },
   {
     test: (p) => /\\Trae CN\\ModularData\\ai-agent\\database\.db$/i.test(p),

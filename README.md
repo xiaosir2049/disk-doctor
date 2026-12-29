@@ -22,8 +22,27 @@
 
 ## 界面
 
-<!-- 建议在这里放 2-3 张截图：概览页、巨型文件页、项目瘦身页 -->
-![概览](docs/screenshot-overview.png)
+**概览 · 磁盘占用一眼看清**
+![概览](docs/screenshots/01-overview.png)
+
+**巨型文件 · 每一项都写清楚「删了会怎样」**
+![巨型文件](docs/screenshots/05-bigfiles.png)
+
+**运存 · 不用读数字就知道谁在吃内存**
+![运存](docs/screenshots/08-memory.png)
+
+<details>
+<summary>更多截图（体检报告 / 清理建议 / 聊天清理 / 空间分析 / 清理日志 / 自启动 / 电源）</summary>
+
+![体检报告](docs/screenshots/02-diagnose.png)
+![清理建议](docs/screenshots/03-junk.png)
+![聊天清理](docs/screenshots/04-chat.png)
+![空间分析](docs/screenshots/06-space.png)
+![清理日志](docs/screenshots/07-history.png)
+![自启动](docs/screenshots/09-startup.png)
+![电源](docs/screenshots/10-power.png)
+
+</details>
 
 ---
 
