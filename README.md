@@ -1,9 +1,11 @@
-# 磁盘医生 · Disk Doctor
+# 清理大专 · Disk Doctor
 
 > 一个只扫描、只建议、不替你乱删的 Windows 清理工具。
 > 中文界面 · 双击即用 · 不装全家桶 · 不弹窗 · 不自启 · 不联网
 
 **[⬇ 下载最新版](../../releases/latest)**（解压即用，不用装 Node.js）
+
+复联 5 之后我们有了奇异大专、毁灭大专，今天我斗胆加一个**清理大专**。
 
 ---
 
@@ -19,33 +21,6 @@
 > 清理工具最该有的能力不是删除，是解释。
 
 ---
-
-## 界面
-
-**概览 · 磁盘占用一眼看清**
-![概览](docs/screenshots/01-overview.png)
-
-**巨型文件 · 每一项都写清楚「删了会怎样」**
-![巨型文件](docs/screenshots/05-bigfiles.png)
-
-**运存 · 不用读数字就知道谁在吃内存**
-![运存](docs/screenshots/08-memory.png)
-
-<details>
-<summary>更多截图（体检报告 / 清理建议 / 聊天清理 / 空间分析 / 清理日志 / 自启动 / 电源）</summary>
-
-![体检报告](docs/screenshots/02-diagnose.png)
-![清理建议](docs/screenshots/03-junk.png)
-![聊天清理](docs/screenshots/04-chat.png)
-![空间分析](docs/screenshots/06-space.png)
-![清理日志](docs/screenshots/07-history.png)
-![自启动](docs/screenshots/09-startup.png)
-![电源](docs/screenshots/10-power.png)
-
-</details>
-
----
-
 ## 能做什么
 
 一共 11 个页面，按「总览 / 磁盘 / 系统」三组归类。
@@ -94,7 +69,7 @@
 
 1. 去 [Releases](../../releases/latest) 下载 `DiskDoctor-win-x64.zip`
 2. 解压到任意目录（**不要放在 C 盘根目录**）
-3. 双击 `磁盘医生.vbs`
+3. 双击 `清理大专.vbs`
 
 会静默启动服务，然后用浏览器的应用模式打开一个没有地址栏的窗口，看起来就是一个本地程序。
 

@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-title 磁盘医生（管理员模式）
+title 清理大专（管理员模式）
 
 net session >nul 2>&1
 if errorlevel 1 (
@@ -11,7 +11,7 @@ if errorlevel 1 (
 )
 
 echo ==========================================
-echo        磁盘医生 - 管理员模式
+echo        清理大专 - 管理员模式
 echo ==========================================
 echo.
 echo   管理员模式下才能释放「备用运存」

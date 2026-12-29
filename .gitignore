@@ -21,3 +21,6 @@ _runtime/
 
 # 系统缓存
 desktop.ini
+
+# 截图（本地留存，不入库）
+docs/
