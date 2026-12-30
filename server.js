@@ -2023,12 +2023,49 @@ async function runUninstaller(name) {
   }
   if (!best) return { ok: false, reason: '没找到对应的卸载程序' };
 
-  const cmd = String(best.UninstallString).trim();
-  const ps = `Start-Process -FilePath cmd.exe -ArgumentList '/c ${cmd.replace(/'/g, "''")}' -Verb RunAs`;
-  const b64 = Buffer.from(ps, 'utf16le').toString('base64');
+  const raw = String(best.UninstallString).trim();
+
+  // 解析成「可执行文件 + 参数」，不要套 cmd，否则引号会被吃掉、窗口卡住
+  let exe = raw;
+  let args = '';
+  const q = raw.match(/^"([^"]+)"\s*([\s\S]*)$/);
+  if (q) {
+    exe = q[1];
+    args = q[2].trim();
+  } else {
+    // 没有引号：路径可能含空格，按第一个 .exe/.cmd/.bat 切开
+    const m = raw.match(/^(.+?\.(?:exe|cmd|bat))\s*([\s\S]*)$/i);
+    if (m) {
+      exe = m[1];
+      args = m[2].trim();
+    }
+  }
+
+  // msiexec 的 /I 是「修改/修复」，改成 /X 才是直接卸载
+  if (/msiexec/i.test(exe) && /^\/I\s*\{/i.test(args)) {
+    args = args.replace(/^\/I\s*/i, '/X ');
+  }
+
+  const psScript = [
+    `$exe = '${exe.replace(/'/g, "''")}'`,
+    `$arg = '${args.replace(/'/g, "''")}'`,
+    'try {',
+    '  if ($arg) { Start-Process -FilePath $exe -ArgumentList $arg -Verb RunAs -ErrorAction Stop }',
+    '  else { Start-Process -FilePath $exe -Verb RunAs -ErrorAction Stop }',
+    '} catch { Write-Output ("ERR:" + $_.Exception.Message) }',
+  ].join('\n');
+
+  const b64 = Buffer.from(psScript, 'utf16le').toString('base64');
+  let out = '';
   try {
-    execFileP('powershell.exe', ['-NoProfile', '-EncodedCommand', b64], { timeout: 20000 });
-  } catch { /* 卸载窗口会自己弹，这里不等它 */ }
+    const r = await execFileP('powershell.exe', ['-NoProfile', '-EncodedCommand', b64], { timeout: 25000 });
+    out = (r.stdout || '').trim();
+  } catch (e) {
+    return { ok: false, reason: '启动卸载程序失败：' + e.message };
+  }
+  if (out.startsWith('ERR:')) {
+    return { ok: false, reason: out.slice(4) || '启动被拒绝' };
+  }
   return { ok: true, app: best.DisplayName };
 }
 
