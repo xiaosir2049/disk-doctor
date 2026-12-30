@@ -563,6 +563,32 @@
       transition-duration:.001ms!important;
     }
   }
+
+  /* 数字和单位分开：数字是主角，单位退成标注 */
+  .sz-u{
+    font-size:11.5px;font-weight:600;opacity:.48;
+    margin-left:2px;letter-spacing:0;
+  }
+  .junk-total .sz-u,.disk-used .sz-u,.diag-score .sz-u{
+    font-size:15px;opacity:.55;
+  }
+  .b-size .sz-u{font-size:11.5px}
+
+  /* 卡片依次进场：每次切页、切筛选、出结果都能看到 */
+  @keyframes cardIn{
+    from{opacity:0;transform:translateY(9px)}
+    to{opacity:1;transform:none}
+  }
+  .bento > *{animation:cardIn .36s cubic-bezier(.22,.61,.36,1) both}
+  .bento > *:nth-child(1){animation-delay:0ms}
+  .bento > *:nth-child(2){animation-delay:34ms}
+  .bento > *:nth-child(3){animation-delay:68ms}
+  .bento > *:nth-child(4){animation-delay:102ms}
+  .bento > *:nth-child(5){animation-delay:136ms}
+  .bento > *:nth-child(6){animation-delay:170ms}
+  .bento > *:nth-child(7){animation-delay:204ms}
+  .bento > *:nth-child(8){animation-delay:238ms}
+  .bento > *:nth-child(n+9){animation-delay:256ms}
 </style>
 </head>
 <body>
@@ -917,6 +943,13 @@ function fmt(b){
   return (n >= 100 || i === 0 ? n.toFixed(0) : n.toFixed(1)) + ' ' + u[i];
 }
 
+// 把「1.26 GB」拆成 数字 + 小号单位：数字才是主角
+function sizeTag(str){
+  const m = String(str).match(/^([\d.,]+)\s*(.+)$/);
+  if (!m) return esc(str);
+  return `<span class="sz-n">${m[1]}</span><span class="sz-u">${m[2]}</span>`;
+}
+
 // ---------- 动效工具 ----------
 const REDUCE_MOTION = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -1201,8 +1234,8 @@ function renderJunk(junk, junkTotal, cleanable){
   $('junkTotalBox').innerHTML = `
     <div class="junk-total">
       <div>
-        <b>${fmt(junkTotal)}</b>
-        <span>　其中 <b style="font-size:15px">${fmt(safeBytes)}</b> 属于「放心删」，可以一键清理</span>
+        <b>${sizeTag(fmt(junkTotal))}</b>
+        <span>　其中 <b style="font-size:15px">${sizeTag(fmt(safeBytes))}</b> 属于「放心删」，可以一键清理</span>
       </div>
       ${safeList.length ? `<button class="btn btn-primary" data-clean-all="1">清理放心删的 ${fmt(safeBytes)}</button>` : ''}
     </div>`;
@@ -1225,7 +1258,7 @@ function renderJunk(junk, junkTotal, cleanable){
     <div class="bento-card">
       <div class="b-head">
         <div class="b-name" title="${esc(j.title)}">${esc(j.title)}</div>
-        <div class="b-size">${fmt(j.bytes)}</div>
+        <div class="b-size">${sizeTag(fmt(j.bytes))}</div>
       </div>
       <div class="b-tags">
         <span class="tag ${r.cls}">${r.label}</span>
@@ -1371,7 +1404,7 @@ function renderBig(list){
     <div class="bento-card">
       <div class="b-head">
         <div class="b-name">${esc(name)}</div>
-        <div class="b-size">${fmt(f.size)}</div>
+        <div class="b-size">${sizeTag(fmt(f.size))}</div>
       </div>
       <div>
         <span class="tag ${lv.cls}">${lv.label}</span> ${old}
@@ -1400,7 +1433,7 @@ function renderExt(list){
     <div class="bento-card">
       <div class="b-head">
         <div class="b-name">${esc(e.ext)}</div>
-        <div class="b-size">${fmt(e.bytes)}</div>
+        <div class="b-size">${sizeTag(fmt(e.bytes))}</div>
       </div>
       <div class="b-bar"><div style="width:${Math.max(2, e.bytes/max*100).toFixed(1)}%"></div></div>
       <div class="b-kv">
@@ -1537,7 +1570,7 @@ function renderProject(d){
     <div class="bento-card">
       <div class="b-head">
         <div class="b-name" title="${esc(c.name)}">${esc(c.name)}</div>
-        <div class="b-size">${fmtBytes(c.bytes)}</div>
+        <div class="b-size">${sizeTag(fmtBytes(c.bytes))}</div>
       </div>
       <div class="b-tags">
         <span class="tag ${lv.cls}">${lv.label}</span>
@@ -1932,7 +1965,7 @@ function renderHistory(d){
   const list = d.entries || [];
   const totalBytes = d.totalBytes || 0;
   const inGB = totalBytes >= 1073741824;
-  $('histTotal').innerHTML = `<span id="histNum">0</span> ${inGB ? 'GB' : 'MB'}`;
+  $('histTotal').innerHTML = `<span id="histNum">0</span><span class="sz-u">${inGB ? ' GB' : ' MB'}</span>`;
   countUp($('histNum'), inGB ? totalBytes / 1073741824 : totalBytes / 1048576, {
     dur: 820,
     fmt: (v) => (inGB ? v.toFixed(1) : Math.round(v)),
@@ -1951,7 +1984,7 @@ function renderHistory(d){
     <div class="bento-card">
       <div class="b-head">
         <div class="b-name" title="${esc(x.category)}">${esc(x.category)}</div>
-        <div class="b-size" style="color:var(--safe)">${fmtBytes(x.size)}</div>
+        <div class="b-size" style="color:var(--safe)">${sizeTag(fmtBytes(x.size))}</div>
       </div>
       <div class="b-tags">
         <span class="b-idx">第 ${i + 1} 次</span>
@@ -2008,7 +2041,7 @@ function renderChat(d){
     <div class="bento-card">
       <div class="b-head">
         <div class="b-name" title="${esc(it.label)}">${esc(it.label)}</div>
-        <div class="b-size">${fmtBytes(it.bytes)}</div>
+        <div class="b-size">${sizeTag(fmtBytes(it.bytes))}</div>
       </div>
       <div class="b-tags">
         <span class="tag ${safe ? 'tag-safe' : 'tag-caution'}">${safe ? '可清理' : '你自己判断'}</span>
