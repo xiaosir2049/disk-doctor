@@ -531,6 +531,38 @@
   .progress > div{ background:linear-gradient(90deg,#0067e6,#4a9bf5) }
   .row-acts{display:flex;flex-direction:column;gap:6px;align-items:flex-end;flex:0 0 auto}
   .big-actions{margin-bottom:14px}
+
+  /* ===== 动效层 ===== */
+  /* 骨架屏：加载时用同形状灰块，不写「正在分析…」这种空话 */
+  .sk{background:#ededed;border-radius:7px;position:relative;overflow:hidden}
+  .sk::after{
+    content:'';position:absolute;inset:0;transform:translateX(-100%);
+    background:linear-gradient(90deg,transparent,rgba(255,255,255,.72),transparent);
+    animation:skShine 1.15s ease-in-out infinite;
+  }
+  @keyframes skShine{to{transform:translateX(100%)}}
+  .sk-card{gap:10px}
+
+  /* 按钮里的转圈 */
+  .spinner{
+    width:13px;height:13px;display:inline-block;vertical-align:-2px;
+    border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;
+    animation:spin .65s linear infinite;
+  }
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .btn-done{
+    background:var(--safe)!important;
+    box-shadow:0 2px 8px -2px rgba(69,165,87,.42)!important;
+  }
+
+  /* 系统开了「减少动效」，所有动画退化成瞬间完成 */
+  @media (prefers-reduced-motion: reduce){
+    *,*::before,*::after{
+      animation-duration:.001ms!important;
+      animation-iteration-count:1!important;
+      transition-duration:.001ms!important;
+    }
+  }
 </style>
 </head>
 <body>
@@ -606,7 +638,7 @@
     <div class="disk">
       <div class="disk-nums">
         <div>
-          <div class="disk-used" id="diskUsed">—</div>
+          <div class="disk-used" id="diskUsed">已用 <b id="diskUsedNum">0</b> <span id="diskUsedTail">GB</span></div>
           <div class="disk-free" id="diskFree">读取磁盘信息…</div>
         </div>
         <div class="disk-free" id="scanTime"></div>
@@ -884,6 +916,60 @@ function fmt(b){
   while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
   return (n >= 100 || i === 0 ? n.toFixed(0) : n.toFixed(1)) + ' ' + u[i];
 }
+
+// ---------- 动效工具 ----------
+const REDUCE_MOTION = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// 数字从上次的值滚到新值。第一次是 0 → 目标，之后是旧值 → 新值，不会突然跳。
+function countUp(el, to, opts) {
+  if (!el) return;
+  const o = opts || {};
+  const fmtFn = o.fmt || ((v) => Math.round(v).toLocaleString());
+  const prev = parseFloat(el.dataset.v || '0');
+  el.dataset.v = to;
+
+  if (REDUCE_MOTION() || !window.requestAnimationFrame) {
+    el.textContent = fmtFn(to);
+    return;
+  }
+
+  const dur = o.dur || 760;
+  const t0 = performance.now();
+  const tick = (now) => {
+    const p = Math.min(1, (now - t0) / dur);
+    // easeOutCubic：起步快、收尾稳，数字不会飘
+    const e = 1 - Math.pow(1 - p, 3);
+    el.textContent = fmtFn(prev + (to - prev) * e);
+    if (p < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+// 网格骨架：n 张同形状的空白卡
+function skeleton(elId, n, rows) {
+  const el = $(elId);
+  if (!el) return;
+  const shape = rows || [['62%', 13], ['44%', 20], ['92%', 10], ['76%', 10]];
+  el.innerHTML = Array.from({ length: n || 3 }, () =>
+    `<div class="bento-card sk-card">${shape.map(([w, h]) =>
+      `<div class="sk" style="width:${w};height:${h}px"></div>`).join('')}</div>`
+  ).join('');
+}
+
+// 条形骨架：给柱状图那种行用
+function skeletonBars(elId, n) {
+  const el = $(elId);
+  if (!el) return;
+  el.innerHTML = `<div class="card chart-card">${Array.from({ length: n || 5 }, () => `
+    <div class="hbar">
+      <div class="hb-main">
+        <div class="sk" style="width:68%;height:12px"></div>
+        <div class="sk" style="width:42%;height:9px;margin-top:7px"></div>
+      </div>
+      <div class="sk" style="height:14px;border-radius:999px"></div>
+      <div class="sk" style="width:52px;height:12px"></div>
+    </div>`).join('')}</div>`;
+}
 function fmtTime(ms){
   if (!ms) return '';
   const d = new Date(ms);
@@ -1072,14 +1158,20 @@ const RISK = {  safe:    { label:'放心删', cls:'tag-safe',    color:'var(--sa
 };
 
 // ---------- 磁盘 ----------
+// 已用量用滚动数字。只更新尾部文本，保留数字元素，这样能从上次的值接着滚
+function paintDisk(used, total, free){
+  if (!total) return;
+  const usedPct = used / total * 100;
+  $('diskUsedTail').textContent = `GB / 共 ${fmt(total)}（${usedPct.toFixed(0)}%）`;
+  countUp($('diskUsedNum'), used / 1073741824, { dur: 820, fmt: (v) => v.toFixed(0) });
+  $('diskFree').textContent = `剩余可用 ${fmt(free)}`;
+  $('barUsed').style.width = Math.min(100, usedPct).toFixed(1) + '%';
+}
+
 async function loadDisk(){
   try{
     const d = await (await fetch('/api/disk')).json();
-    if (!d.total) return;
-    const usedPct = d.used / d.total * 100;
-    $('diskUsed').textContent = `已用 ${fmt(d.used)} / 共 ${fmt(d.total)}（${usedPct.toFixed(0)}%）`;
-    $('diskFree').textContent = `剩余可用 ${fmt(d.free)}`;
-    $('barUsed').style.width = Math.min(100, usedPct).toFixed(1) + '%';
+    paintDisk(d.used, d.total, d.free);
   }catch(e){}
 }
 
@@ -1475,14 +1567,7 @@ try {
 async function loadResult(){
   const r = await fetch('/api/result');
   const d = await r.json();
-  if (d.disk) {
-    if (d.disk.total) {
-      const usedPct = d.disk.used / d.disk.total * 100;
-      $('diskUsed').textContent = `已用 ${fmt(d.disk.used)} / 共 ${fmt(d.disk.total)}（${usedPct.toFixed(0)}%）`;
-      $('diskFree').textContent = `剩余可用 ${fmt(d.disk.free)}`;
-      $('barUsed').style.width = Math.min(100, usedPct).toFixed(1) + '%';
-    }
-  }
+  if (d.disk) paintDisk(d.disk.used, d.disk.total, d.disk.free);
   if (d.scannedAt) $('scanTime').textContent = '上次扫描：' + fmtTime(d.scannedAt);
 
   renderJunk(d.junk, d.junkTotal, d.cleanable);
@@ -1577,10 +1662,14 @@ function openConfirm(ids){
   $('modalWarn').style.display = 'block';
   $('cleanProgress').style.display = 'none';
   $('modalActions').style.display = 'flex';
-  $('btnDoClean').style.display = '';
-  $('btnDoClean').disabled = false;
-  $('btnDoClean').textContent = '确认清理';
+  const btn = $('btnDoClean');
+  btn.style.display = '';
+  btn.disabled = false;
+  btn.classList.remove('btn-done');
+  btn.classList.add('btn-danger');
+  btn.textContent = '确认清理';
   $('btnCancelClean').style.display = '';
+  $('btnCancelClean').disabled = false;
   $('btnCancelClean').textContent = '取消';
   $('confirmMask').classList.add('show');
 }
@@ -1591,7 +1680,13 @@ function closeConfirm(){
 }
 
 async function doClean(){
-  $('modalActions').style.display = 'none';
+  // 按钮自己变成「清理中」，进度条同时走，两个反馈一起给
+  const btn = $('btnDoClean');
+  btn.disabled = true;
+  btn.classList.remove('btn-danger');
+  btn.innerHTML = '<span class="spinner"></span> 清理中';
+  $('btnCancelClean').disabled = true;
+
   $('modalWarn').style.display = 'none';
   $('cleanProgress').style.display = 'block';
   $('cleanBar').style.width = '0%';
@@ -1609,6 +1704,11 @@ async function doClean(){
     markOffline();
     $('cleanState').innerHTML = '服务已断开。<br>请重新双击「一键启动.bat」，然后刷新本页。';
     $('modalActions').style.display = 'flex';
+    const b = $('btnDoClean');
+    b.disabled = false;
+    b.classList.add('btn-danger');
+    b.textContent = '重试';
+    $('btnCancelClean').disabled = false;
     return;
   }
   if (!j.ok){
@@ -1630,7 +1730,7 @@ async function pollClean(){
       $('cleanState').innerHTML = '服务已断开，清理可能被中断。<br>请重新双击「一键启动.bat」后刷新本页查看结果。';
       $('modalActions').style.display = 'flex';
       $('btnDoClean').style.display = 'none';
-      $('btnCancelClean').style.display = '';
+      $('btnCancelClean').disabled = false;
       $('btnCancelClean').textContent = '知道了';
       return;
     }
@@ -1659,8 +1759,11 @@ async function pollClean(){
   $('modalList').innerHTML = `<div class="clean-done">已释放 ${fmt(freed)} 空间</div>` + rows;
   $('cleanProgress').style.display = 'none';
   $('modalActions').style.display = 'flex';
-  $('btnDoClean').style.display = 'none';
-  $('btnCancelClean').style.display = '';
+  // 按钮从转圈变成绿色完成态
+  $('btnDoClean').classList.add('btn-done');
+  $('btnDoClean').innerHTML = '✓ 完成';
+  $('btnDoClean').disabled = false;
+  $('btnCancelClean').disabled = false;
   $('btnCancelClean').textContent = '知道了';
   await loadResult();
   await loadDisk();
@@ -1814,7 +1917,8 @@ document.addEventListener('click', (e) => {
 
 // ---------- 清理日志页 ----------
 async function loadHistory(){
-  $('histBox').innerHTML = '<div class="empty" style="grid-column:1/-1">读取中…</div>';
+  $('histBox').innerHTML = '';
+  skeleton('histBox', 3);
   try {
     const d = await (await fetch('/api/history', { cache: 'no-store' })).json();
     renderHistory(d);
@@ -1826,7 +1930,13 @@ async function loadHistory(){
 
 function renderHistory(d){
   const list = d.entries || [];
-  $('histTotal').textContent = fmtBytes(d.totalBytes || 0);
+  const totalBytes = d.totalBytes || 0;
+  const inGB = totalBytes >= 1073741824;
+  $('histTotal').innerHTML = `<span id="histNum">0</span> ${inGB ? 'GB' : 'MB'}`;
+  countUp($('histNum'), inGB ? totalBytes / 1073741824 : totalBytes / 1048576, {
+    dur: 820,
+    fmt: (v) => (inGB ? v.toFixed(1) : Math.round(v)),
+  });
   $('histCount').textContent = d.count || 0;
 
   if (!list.length){
@@ -1857,7 +1967,7 @@ $('btnRefreshHistory').onclick = loadHistory;
 
 // ---------- 聊天清理页 ----------
 async function loadChat(){
-  $('chatBox').innerHTML = '<div class="empty" style="grid-column:1/-1">正在扫描聊天软件…第一次会慢一点</div>';
+  skeleton('chatBox', 3);
   $('chatSafe').textContent = '--';
   try {
     const d = await (await fetch('/api/chat', { cache: 'no-store' })).json();
@@ -1948,7 +2058,7 @@ $('btnRefreshChat').onclick = loadChat;
 // ---------- 体检页 ----------
 async function loadDiagnose(){
   $('diagGrade').textContent = '正在体检…';
-  $('diagFindings').innerHTML = '<div class="diag-empty">正在分析…</div>';
+  skeleton('diagFindings', 3);
   try {
     const d = await (await fetch('/api/diagnose', { cache: 'no-store' })).json();
     renderDiagnose(d);
@@ -1964,7 +2074,8 @@ let lastDiagData = {};
 function renderDiagnose(d){
   lastDiagData = d || {};
   const color = d.total >= 85 ? 'var(--safe)' : d.total >= 55 ? 'var(--caution)' : 'var(--manual)';
-  $('diagScore').innerHTML = `<span style="color:${color}">${d.total}</span><small> / 100</small>`;
+  $('diagScore').innerHTML = `<span id="diagScoreNum" style="color:${color}">0</span><small> / 100</small>`;
+  countUp($('diagScoreNum'), d.total, { dur: 900 });
   $('diagGrade').textContent = d.grade;
   $('diagVerdict').textContent = d.verdict;
 
@@ -2024,7 +2135,7 @@ $('btnRediagnose').onclick = loadDiagnose;
 
 // ---------- 电源页 ----------
 async function loadPower(){
-  $('powerChecks').innerHTML = '<div class="empty" style="grid-column:1/-1">读取中…</div>';
+  skeleton('powerChecks', 3);
   try {
     const d = await (await fetch('/api/power', { cache: 'no-store' })).json();
     renderPower(d);
@@ -2153,7 +2264,7 @@ $('btnRefreshPower').onclick = loadPower;
 // ---------- 自启动页 ----------
 async function loadStartup(){
   const box = $('startupBox');
-  box.innerHTML = '<div class="empty" style="grid-column:1/-1">读取中…</div>';
+  skeleton('startupBox', 6);
   try {
     const d = await (await fetch('/api/startup', { cache: 'no-store' })).json();
     if (!d.ok){
@@ -2256,6 +2367,7 @@ function fmtMB(mb){
 }
 
 async function loadMemory(){
+  skeletonBars('procBox', 5);
   try {
     const m = await (await fetch('/api/memory', { cache: 'no-store' })).json();
     renderMemory(m);
