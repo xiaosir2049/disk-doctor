@@ -817,7 +817,7 @@
   <section class="page" id="pageDesktop">
     <h2>桌面图标</h2>
     <div class="hint">
-      看哪些图标你很久没点过了。<b>删的只是快捷方式，软件本身不会被卸载</b>，随时能从开始菜单打开。
+      看哪些应用你很久没打开了。<b>可以直接卸载</b>，也可以只删桌面图标（软件还在，随时能从开始菜单打开）。
     </div>
 
     <div class="junk-total" id="deskSummary" style="display:none">
@@ -1629,14 +1629,14 @@ async function loadDesktop(){
 function renderDesktop(d){
   $('deskSummary').style.display = 'flex';
   countUp($('deskCount'), d.total, { dur: 640 });
-  $('deskDesc').textContent = ` 个桌面图标 · ${d.neverUsed} 个查不到记录 · ${d.stale} 个超过 60 天没点`;
+  $('deskDesc').textContent = ` 个桌面图标 · ${d.stale || 0} 个建议卸载 · ${d.active || 0} 个还在用`;
 
   const counts = { all: d.items.length, caution: 0, manual: 0 };
   d.items.forEach(x => { counts[x.level] = (counts[x.level] || 0) + 1; });
   filterBar('deskFilters', 'desk', [
     { key: 'all', label: '全部', count: counts.all },
-    { key: 'caution', label: '很久没用', count: counts.caution },
-    { key: 'manual', label: '最近在用', count: counts.manual },
+    { key: 'caution', label: '建议卸载', count: counts.caution },
+    { key: 'manual', label: '还在用', count: counts.manual },
   ]);
 
   const cur = FILTER_STATE.desk || 'all';
@@ -1647,12 +1647,14 @@ function renderDesktop(d){
   }
 
   const LV = {
-    caution: { label: '很久没用', cls: 'tag-caution' },
-    manual: { label: '最近在用', cls: 'tag-safe' },
+    caution: { label: '建议卸载', cls: 'tag-manual' },
+    manual: { label: '还在用', cls: 'tag-safe' },
   };
   $('deskBox').innerHTML = shown.map(x => {
     const lv = LV[x.level] || LV.caution;
-    const when = x.last ? x.last : '查不到记录';
+    const when = x.last
+      ? `最后使用 ${x.last}${x.runs ? ` · 共 ${x.runs} 次` : ''}`
+      : (x.created ? `装于 ${x.created}` : '查不到记录');
     return `
     <div class="bento-card">
       <div class="b-head">
@@ -1660,11 +1662,12 @@ function renderDesktop(d){
         <span class="tag ${lv.cls}">${lv.label}</span>
       </div>
       <div class="b-tags">
-        <span class="b-sub">最后使用 ${when}${x.runs ? ` · 共 ${x.runs} 次` : ''}</span>
+        <span class="b-sub">${when}</span>
       </div>
       <div class="b-why">${esc(x.why)}<br>${esc(x.action)}</div>
       <div class="b-acts">
-        <button class="btn btn-ghost btn-sm" data-desklink="${esc(x.lnk)}">删掉图标</button>
+        <button class="btn btn-danger btn-sm" data-uninstall="${esc(x.name)}">卸载</button>
+        <button class="btn btn-ghost btn-sm" data-desklink="${esc(x.lnk)}">只删图标</button>
       </div>
     </div>`;
   }).join('');
@@ -1900,6 +1903,34 @@ document.addEventListener('click', (e) => {
     e.stopPropagation();
     bigFilter = bfEl.dataset.bigFilter;
     renderBig(currentBigFiles);
+    return;
+  }
+
+  // 卸载应用：先查卸载程序，确认后再启动
+  const unEl = e.target.closest('[data-uninstall]');
+  if (unEl) {
+    e.stopPropagation();
+    const nm = unEl.dataset.uninstall;
+    const old = unEl.textContent;
+    unEl.disabled = true;
+    unEl.textContent = '查找中';
+    fetch('/api/desktop/lookup?name=' + encodeURIComponent(nm))
+      .then(r => r.json())
+      .then(j => {
+        unEl.disabled = false;
+        unEl.textContent = old;
+        if (!j.ok) { toast(j.reason || '没找到卸载程序'); return; }
+        if (!confirm(`要卸载「${j.app}」吗？\n\n会启动它自己的卸载程序，按提示点下一步就行。\n卸载需要管理员权限，会弹一次 UAC。`)) return;
+        fetch('/api/desktop/uninstall', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: nm }),
+        }).then(r2 => r2.json()).then(k => {
+          if (k.ok) toast('已启动卸载程序：' + k.app);
+          else toast(k.reason || '启动失败');
+        }).catch(() => markOffline());
+      })
+      .catch(() => { unEl.disabled = false; unEl.textContent = old; markOffline(); });
     return;
   }
 

@@ -1863,24 +1863,40 @@ async function scanDesktopApps() {
   const now = Date.now();
   const items = list.map((x) => {
     const days = x.last ? Math.floor((now - new Date(x.last + 'T00:00:00').getTime()) / 86400000) : null;
+    const ageDays = x.created ? Math.floor((now - new Date(x.created + 'T00:00:00').getTime()) / 86400000) : null;
     let level, why, action;
 
     if (days === null) {
-      level = 'caution';
-      why = '系统里查不到它的使用记录——可能你从没双击过它，也可能是被别的程序直接启动的';
-      action = '删掉桌面图标就好，软件本身还在，随时能从开始菜单打开';
+      // 没有使用记录时，用「快捷方式什么时候创建的」来区分「刚装的」和「装了不用」
+      if (ageDays !== null && ageDays <= 3) {
+        level = 'manual';
+        why = `刚装没多久（${x.created}），还没点过`;
+        action = '先留着试用，过阵子再看';
+      } else if (ageDays !== null && ageDays <= 30) {
+        level = 'manual';
+        why = `装了 ${ageDays} 天（${x.created}），还没打开过`;
+        action = '刚装不久，先别急着删';
+      } else if (ageDays !== null) {
+        level = 'caution';
+        why = `装了 ${ageDays} 天，一次都没打开过（${x.created} 就在桌面上了）`;
+        action = '基本可以确定用不上，卸了吧';
+      } else {
+        level = 'caution';
+        why = '查不到使用记录，也查不到安装时间';
+        action = '自己判断一下，不用就卸';
+      }
     } else if (days > 180) {
       level = 'caution';
-      why = `最后一次打开是 ${x.last}，已经超过半年没动过`;
-      action = '基本可以确定不用了。删图标不影响软件';
+      why = `最后一次打开是 ${x.last}，超过半年没动过`;
+      action = '可以卸了，装回来也就几分钟';
     } else if (days > 60) {
       level = 'caution';
       why = `最后一次打开是 ${x.last}，${days} 天前`;
-      action = '想想还用不用。不用就删图标，软件不会被卸载';
+      action = '想想还用不用，不用就卸';
     } else if (days > 14) {
       level = 'manual';
       why = `${days} 天前用过，累计 ${x.runs} 次`;
-      action = '还在用，留着吧';
+      action = '还在用，留着';
     } else {
       level = 'manual';
       why = `${days === 0 ? '今天' : days + ' 天前'}用过，累计 ${x.runs} 次`;
@@ -1892,6 +1908,7 @@ async function scanDesktopApps() {
       lnk: x.lnk,
       target: x.target || '',
       created: x.created || '',
+      ageDays,
       runs: x.runs || 0,
       last: x.last || '',
       days,
@@ -1908,14 +1925,14 @@ async function scanDesktopApps() {
     return db - da;
   });
 
-  const neverUsed = items.filter((x) => x.days === null).length;
-  const stale = items.filter((x) => x.days !== null && x.days > 60).length;
+  const stale = items.filter((x) => x.level === 'caution').length;
+  const active = items.filter((x) => x.level === 'manual').length;
 
   return {
     ok: true,
     total: items.length,
-    neverUsed,
     stale,
+    active,
     items,
   };
 }
@@ -1945,6 +1962,74 @@ async function removeDesktopShortcut(lnkPath) {
   } catch (e) {
     return { ok: false, reason: '删除失败：' + e.message };
   }
+}
+
+// 读系统里所有「已安装软件」的卸载信息
+const UNINSTALL_PS = [
+  '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8',
+  "$k=@('HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*')",
+  "Get-ItemProperty $k -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -and $_.UninstallString } | Select-Object DisplayName,UninstallString | ConvertTo-Json -Compress",
+].join('\n');
+
+async function listInstalledApps() {
+  const r = await execFileP('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', UNINSTALL_PS], { timeout: 60000 });
+  let arr = JSON.parse((r.stdout || '').trim() || '[]');
+  if (!Array.isArray(arr)) arr = [arr];
+  return arr;
+}
+
+const normName = (s) => String(s || '').toLowerCase().replace(/[\s\-_.()（）·]/g, '');
+
+// 按名字找卸载程序：双向包含，取最像的那条
+async function lookupUninstaller(name) {
+  const apps = await listInstalledApps();
+  const target = normName(name);
+  if (!target) return { ok: false, reason: '名字是空的' };
+
+  let best = null;
+  let bestScore = 0;
+  for (const a of apps) {
+    const dn = normName(a.DisplayName);
+    if (!dn) continue;
+    let score = 0;
+    if (dn === target) score = 1000;
+    else if (dn.includes(target)) score = 500 + target.length;
+    else if (target.includes(dn)) score = 300 + dn.length;
+    else continue;
+    if (score > bestScore) { bestScore = score; best = a; }
+  }
+
+  if (!best) {
+    return { ok: false, reason: `没找到「${name}」的卸载程序。它可能是绿色版（解压就能用、没有安装过程），这种直接删文件夹就行。` };
+  }
+  return { ok: true, app: best.DisplayName };
+}
+
+// 真正执行卸载：只跑注册表里登记的命令，会弹 UAC 和软件自己的卸载界面
+async function runUninstaller(name) {
+  const apps = await listInstalledApps();
+  const target = normName(name);
+  let best = null;
+  let bestScore = 0;
+  for (const a of apps) {
+    const dn = normName(a.DisplayName);
+    if (!dn) continue;
+    let score = 0;
+    if (dn === target) score = 1000;
+    else if (dn.includes(target)) score = 500 + target.length;
+    else if (target.includes(dn)) score = 300 + dn.length;
+    else continue;
+    if (score > bestScore) { bestScore = score; best = a; }
+  }
+  if (!best) return { ok: false, reason: '没找到对应的卸载程序' };
+
+  const cmd = String(best.UninstallString).trim();
+  const ps = `Start-Process -FilePath cmd.exe -ArgumentList '/c ${cmd.replace(/'/g, "''")}' -Verb RunAs`;
+  const b64 = Buffer.from(ps, 'utf16le').toString('base64');
+  try {
+    execFileP('powershell.exe', ['-NoProfile', '-EncodedCommand', b64], { timeout: 20000 });
+  } catch { /* 卸载窗口会自己弹，这里不等它 */ }
+  return { ok: true, app: best.DisplayName };
 }
 
 async function handleApi(req, res, url) {
@@ -1991,6 +2076,16 @@ async function handleApi(req, res, url) {
   if (route === '/api/desktop/remove' && req.method === 'POST') {
     const body = await readBody(req);
     return json(res, 200, await removeDesktopShortcut(body.lnk));
+  }
+
+  if (route === '/api/desktop/lookup') {
+    const nm = url.searchParams.get('name') || '';
+    return json(res, 200, await lookupUninstaller(nm));
+  }
+
+  if (route === '/api/desktop/uninstall' && req.method === 'POST') {
+    const body = await readBody(req);
+    return json(res, 200, await runUninstaller(body.name));
   }
 
   if (route === '/api/chat') {
