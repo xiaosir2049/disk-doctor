@@ -1864,43 +1864,35 @@ async function scanDesktopApps() {
   const items = list.map((x) => {
     const days = x.last ? Math.floor((now - new Date(x.last + 'T00:00:00').getTime()) / 86400000) : null;
     const ageDays = x.created ? Math.floor((now - new Date(x.created + 'T00:00:00').getTime()) / 86400000) : null;
-    let level, why, action;
+    let level, why;
 
     if (days === null) {
-      // 没有使用记录时，用「快捷方式什么时候创建的」来区分「刚装的」和「装了不用」
+      // 没有使用记录：看装了多久
       if (ageDays !== null && ageDays <= 3) {
         level = 'manual';
-        why = `刚装没多久（${x.created}），还没点过`;
-        action = '先留着试用，过阵子再看';
+        why = `装于 ${x.created}，才 ${ageDays} 天`;
       } else if (ageDays !== null && ageDays <= 30) {
         level = 'manual';
-        why = `装了 ${ageDays} 天（${x.created}），还没打开过`;
-        action = '刚装不久，先别急着删';
+        why = `装于 ${x.created}，${ageDays} 天没打开过`;
       } else if (ageDays !== null) {
         level = 'caution';
-        why = `装了 ${ageDays} 天，一次都没打开过（${x.created} 就在桌面上了）`;
-        action = '基本可以确定用不上，卸了吧';
+        why = `装于 ${x.created}，${ageDays} 天一次没打开`;
       } else {
         level = 'caution';
-        why = '查不到使用记录，也查不到安装时间';
-        action = '自己判断一下，不用就卸';
+        why = '查不到安装时间和使用记录';
       }
     } else if (days > 180) {
       level = 'caution';
-      why = `最后一次打开是 ${x.last}，超过半年没动过`;
-      action = '可以卸了，装回来也就几分钟';
+      why = `${days} 天前用过（${x.last}）`;
     } else if (days > 60) {
       level = 'caution';
-      why = `最后一次打开是 ${x.last}，${days} 天前`;
-      action = '想想还用不用，不用就卸';
+      why = `${days} 天前用过（${x.last}）`;
     } else if (days > 14) {
       level = 'manual';
-      why = `${days} 天前用过，累计 ${x.runs} 次`;
-      action = '还在用，留着';
+      why = `${days} 天前用过${x.runs ? `，共 ${x.runs} 次` : ''}`;
     } else {
       level = 'manual';
-      why = `${days === 0 ? '今天' : days + ' 天前'}用过，累计 ${x.runs} 次`;
-      action = '最近在用，别动它';
+      why = `${days === 0 ? '今天' : days + ' 天前'}用过${x.runs ? `，共 ${x.runs} 次` : ''}`;
     }
 
     return {
@@ -1914,7 +1906,6 @@ async function scanDesktopApps() {
       days,
       level,
       why,
-      action,
     };
   });
 

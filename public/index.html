@@ -815,9 +815,9 @@
   </section>
 
   <section class="page" id="pageDesktop">
-    <h2>桌面图标</h2>
+    <h2>应用管理</h2>
     <div class="hint">
-      看哪些应用你很久没打开了。<b>可以直接卸载</b>，也可以只删桌面图标（软件还在，随时能从开始菜单打开）。
+      桌面上的应用，哪些还在用、哪些已经很久没打开了。可以直接卸载，也可以只删桌面图标。
     </div>
 
     <div class="junk-total" id="deskSummary" style="display:none">
@@ -1652,9 +1652,6 @@ function renderDesktop(d){
   };
   $('deskBox').innerHTML = shown.map(x => {
     const lv = LV[x.level] || LV.caution;
-    const when = x.last
-      ? `最后使用 ${x.last}${x.runs ? ` · 共 ${x.runs} 次` : ''}`
-      : (x.created ? `装于 ${x.created}` : '查不到记录');
     return `
     <div class="bento-card">
       <div class="b-head">
@@ -1662,9 +1659,8 @@ function renderDesktop(d){
         <span class="tag ${lv.cls}">${lv.label}</span>
       </div>
       <div class="b-tags">
-        <span class="b-sub">${when}</span>
+        <span class="b-sub">${esc(x.why)}</span>
       </div>
-      <div class="b-why">${esc(x.why)}<br>${esc(x.action)}</div>
       <div class="b-acts">
         <button class="btn btn-danger btn-sm" data-uninstall="${esc(x.name)}">卸载</button>
         <button class="btn btn-ghost btn-sm" data-desklink="${esc(x.lnk)}">只删图标</button>
@@ -2023,7 +2019,7 @@ const TAB_GROUPS = {
     { id: 'pageChat', label: '聊天清理' },
     { id: 'pageBig', label: '巨型文件' },
     { id: 'pageProject', label: '项目瘦身' },
-    { id: 'pageDesktop', label: '桌面图标' },
+    { id: 'pageDesktop', label: '应用管理' },
   ],
   pageSystem: [
     { id: 'pageMemory', label: '运存' },
