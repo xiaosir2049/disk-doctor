@@ -348,7 +348,13 @@
     box-shadow:0 2px 4px rgba(16,16,24,.05),0 14px 32px -14px rgba(16,16,24,.2);
   }
   .b-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
-  .b-name{font-size:13.5px;font-weight:600;line-height:1.4;word-break:break-all}
+  /* 标签永远不换行、不被压缩；宁可让文件名换行断字 */
+  .b-head > .tag{flex:0 0 auto;white-space:nowrap}
+  .b-name{
+    font-size:13.5px;font-weight:600;line-height:1.4;word-break:break-all;
+    flex:1 1 auto;min-width:0;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  }
   .b-size{
     font-size:19px;font-weight:700;letter-spacing:-.03em;
     font-variant-numeric:tabular-nums;white-space:nowrap;flex:0 0 auto;
@@ -691,11 +697,6 @@
     </div>
 
     <div class="bento" id="histBox"><div class="empty" style="grid-column:1/-1">读取中…</div></div>
-
-    <div class="mem-note" style="margin-top:18px">
-      这份日志是给后来人看的：下次你或别人遇到同样的「空间莫名消失」，可以直接对照这里的类别去找。<br>
-      所有记录只保留类别、体积和时间，不记录具体文件名，可以安全地公开分享。
-    </div>
   </section>
 
   <section class="page" id="pageJunk">
@@ -831,8 +832,6 @@
     <div class="hint">这些设备的任何活动都可能把电脑从睡眠中叫醒，导致「关机后又在跑」。</div>
     <div class="bento" id="wakeBox"><div class="empty" style="grid-column:1/-1">读取中…</div></div>
   </section>
-
-  <footer>本工具只读取文件名和大小，不上传任何数据，也不会删除任何东西。</footer>
 </div>
   </main>
 </div>
