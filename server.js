@@ -1799,6 +1799,154 @@ function execFileP(file, args, opts) {
   });
 }
 
+// ---------- 桌面图标使用记录 ----------
+// 数据源是 Windows 的 UserAssist（资源管理器自己记的「谁被双击过、几次、最后一次什么时候」）
+// 注意：只删桌面快捷方式，绝不碰软件本体
+const DESKTOP_PS = [
+  "$ErrorActionPreference='SilentlyContinue'",
+  '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8',
+  'function Rot13($s){ -join ($s.ToCharArray() | ForEach-Object { $c=[int][char]$_ ; if($c -ge 65 -and $c -le 90){[char](((($c-65)+13)%26)+65)} elseif($c -ge 97 -and $c -le 122){[char](((($c-97)+13)%26)+97)} else {$_} }) }',
+  '$ua=@{}',
+  "$base='HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\UserAssist'",
+  'Get-ChildItem $base | ForEach-Object {',
+  "  $ck=Join-Path $_.PSPath 'Count'",
+  '  if(Test-Path $ck){',
+  '    $k=Get-Item $ck',
+  '    foreach($n in $k.GetValueNames()){',
+  "      $b=$k.GetValue($n,\$null,'DoNotExpandEnvironmentNames')",
+  '      if($b -is [byte[]] -and $b.Length -ge 68){',
+  '        $runs=[BitConverter]::ToUInt32($b,4)',
+  '        $ft=[BitConverter]::ToInt64($b,60)',
+  '        if($ft -gt 0){ $dt=[DateTime]::FromFileTime($ft); $ua[(Rot13 $n)]=@{runs=$runs;last=$dt.ToString("yyyy-MM-dd")} }',
+  '      }',
+  '    }',
+  '  }',
+  '}',
+  '$sh=New-Object -ComObject WScript.Shell',
+  '$out=@()',
+  "foreach($dir in @([Environment]::GetFolderPath('Desktop'), \"$env:PUBLIC\\Desktop\")){",
+  '  Get-ChildItem $dir -Filter *.lnk -ErrorAction SilentlyContinue | ForEach-Object {',
+  '    $sc=$sh.CreateShortcut($_.FullName)',
+  '    $t=$sc.TargetPath',
+  '    $hit=$ua[$_.FullName]',
+  '    if(-not $hit -and $t){ $hit=$ua[$t] }',
+  '    $out += [PSCustomObject]@{',
+  '      name=$_.BaseName',
+  '      lnk=$_.FullName',
+  '      target=$t',
+  '      created=$_.CreationTime.ToString("yyyy-MM-dd")',
+  '      runs=$(if($hit){$hit.runs}else{0})',
+  '      last=$(if($hit){$hit.last}else{""})',
+  '    }',
+  '  }',
+  '}',
+  '$out | ConvertTo-Json -Compress -Depth 3',
+].join('\n');
+
+async function scanDesktopApps() {
+  let stdout;
+  try {
+    const r = await execFileP('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', DESKTOP_PS], { timeout: 90000 });
+    stdout = r.stdout || '';
+  } catch (e) {
+    return { ok: false, reason: '读取桌面快捷方式失败：' + e.message };
+  }
+
+  let list;
+  try {
+    list = JSON.parse(stdout.trim() || '[]');
+  } catch {
+    return { ok: false, reason: '系统返回的数据解析失败' };
+  }
+  if (!Array.isArray(list)) list = [list];
+
+  const now = Date.now();
+  const items = list.map((x) => {
+    const days = x.last ? Math.floor((now - new Date(x.last + 'T00:00:00').getTime()) / 86400000) : null;
+    let level, why, action;
+
+    if (days === null) {
+      level = 'caution';
+      why = '系统里查不到它的使用记录——可能你从没双击过它，也可能是被别的程序直接启动的';
+      action = '删掉桌面图标就好，软件本身还在，随时能从开始菜单打开';
+    } else if (days > 180) {
+      level = 'caution';
+      why = `最后一次打开是 ${x.last}，已经超过半年没动过`;
+      action = '基本可以确定不用了。删图标不影响软件';
+    } else if (days > 60) {
+      level = 'caution';
+      why = `最后一次打开是 ${x.last}，${days} 天前`;
+      action = '想想还用不用。不用就删图标，软件不会被卸载';
+    } else if (days > 14) {
+      level = 'manual';
+      why = `${days} 天前用过，累计 ${x.runs} 次`;
+      action = '还在用，留着吧';
+    } else {
+      level = 'manual';
+      why = `${days === 0 ? '今天' : days + ' 天前'}用过，累计 ${x.runs} 次`;
+      action = '最近在用，别动它';
+    }
+
+    return {
+      name: x.name,
+      lnk: x.lnk,
+      target: x.target || '',
+      created: x.created || '',
+      runs: x.runs || 0,
+      last: x.last || '',
+      days,
+      level,
+      why,
+      action,
+    };
+  });
+
+  // 最久没碰的排前面
+  items.sort((a, b) => {
+    const da = a.days === null ? 99999 : a.days;
+    const db = b.days === null ? 99999 : b.days;
+    return db - da;
+  });
+
+  const neverUsed = items.filter((x) => x.days === null).length;
+  const stale = items.filter((x) => x.days !== null && x.days > 60).length;
+
+  return {
+    ok: true,
+    total: items.length,
+    neverUsed,
+    stale,
+    items,
+  };
+}
+
+// 只允许删除桌面目录下的 .lnk，别的一律拒绝
+async function removeDesktopShortcut(lnkPath) {
+  let p;
+  try { p = path.resolve(String(lnkPath || '')); } catch { return { ok: false, reason: '路径不对' }; }
+  if (!/\.lnk$/i.test(p)) return { ok: false, reason: '只能删快捷方式（.lnk）' };
+
+  const home = process.env.USERPROFILE || '';
+  const pub = process.env.PUBLIC || 'C:\\Users\\Public';
+  const allow = [
+    path.join(home, 'Desktop').toLowerCase() + path.sep,
+    path.join(home, 'OneDrive', 'Desktop').toLowerCase() + path.sep,
+    path.join(pub, 'Desktop').toLowerCase() + path.sep,
+  ];
+  const low = p.toLowerCase();
+  if (!allow.some((d) => low.startsWith(d))) {
+    return { ok: false, reason: '只能删桌面上的快捷方式' };
+  }
+  if (!fs.existsSync(p)) return { ok: false, reason: '这个快捷方式已经不在了' };
+
+  try {
+    await moveToRecycleBin(p);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, reason: '删除失败：' + e.message };
+  }
+}
+
 async function handleApi(req, res, url) {
   const route = url.pathname;
 
@@ -1834,6 +1982,15 @@ async function handleApi(req, res, url) {
 
   if (route === '/api/project/pick') {
     return json(res, 200, await pickFolderDialog());
+  }
+
+  if (route === '/api/desktop') {
+    return json(res, 200, await scanDesktopApps());
+  }
+
+  if (route === '/api/desktop/remove' && req.method === 'POST') {
+    const body = await readBody(req);
+    return json(res, 200, await removeDesktopShortcut(body.lnk));
   }
 
   if (route === '/api/chat') {

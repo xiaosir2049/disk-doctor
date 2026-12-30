@@ -814,6 +814,23 @@
     <div class="bento" id="projBox"><div class="empty" style="grid-column:1/-1">填好路径，点「分析」</div></div>
   </section>
 
+  <section class="page" id="pageDesktop">
+    <h2>桌面图标</h2>
+    <div class="hint">
+      看哪些图标你很久没点过了。<b>删的只是快捷方式，软件本身不会被卸载</b>，随时能从开始菜单打开。
+    </div>
+
+    <div class="junk-total" id="deskSummary" style="display:none">
+      <div>
+        <b id="deskCount">0</b><span id="deskDesc"></span>
+      </div>
+      <button class="btn btn-ghost btn-sm" id="btnDeskReload">重新扫描</button>
+    </div>
+
+    <div class="filters" id="deskFilters"></div>
+    <div class="bento" id="deskBox"><div class="empty" style="grid-column:1/-1">读取中…</div></div>
+  </section>
+
   <section class="page" id="pageMemory">
     <h2>运存</h2>
     <div class="hint">释放的是「备用运存」（已经被系统缓存占住、但可以随时回收的那部分），不是凭空变出运存。</div>
@@ -1174,7 +1191,7 @@ $('btnBatchDel').onclick = openBatchConfirm;
 
 // ---------- 通用：标签筛选条 ----------
 // 每个页面共用同一套胶囊按钮，点一下只重绘当前页，不重新请求后端
-const FILTER_STATE = { junk: 'all', chat: 'all', diag: 'all', startup: 'all', project: 'all' };
+const FILTER_STATE = { junk: 'all', chat: 'all', diag: 'all', startup: 'all', project: 'all', desk: 'all' };
 const FILTER_PICKERS = {};
 
 function filterBar(elId, key, options){
@@ -1590,6 +1607,72 @@ function renderProject(d){
 
 FILTER_PICKERS.project = () => { if (lastProjectData) renderProject(lastProjectData); };
 
+// ---------- 桌面图标 ----------
+let lastDeskData = null;
+
+async function loadDesktop(){
+  skeleton('deskBox', 6);
+  try {
+    const d = await (await fetch('/api/desktop', { cache: 'no-store' })).json();
+    if (!d.ok){
+      $('deskBox').innerHTML = `<div class="empty" style="grid-column:1/-1">${esc(d.reason || '读取失败')}</div>`;
+      return;
+    }
+    lastDeskData = d;
+    renderDesktop(d);
+  } catch {
+    markOffline();
+    $('deskBox').innerHTML = '<div class="empty" style="grid-column:1/-1">服务已断开</div>';
+  }
+}
+
+function renderDesktop(d){
+  $('deskSummary').style.display = 'flex';
+  countUp($('deskCount'), d.total, { dur: 640 });
+  $('deskDesc').textContent = ` 个桌面图标 · ${d.neverUsed} 个查不到记录 · ${d.stale} 个超过 60 天没点`;
+
+  const counts = { all: d.items.length, caution: 0, manual: 0 };
+  d.items.forEach(x => { counts[x.level] = (counts[x.level] || 0) + 1; });
+  filterBar('deskFilters', 'desk', [
+    { key: 'all', label: '全部', count: counts.all },
+    { key: 'caution', label: '很久没用', count: counts.caution },
+    { key: 'manual', label: '最近在用', count: counts.manual },
+  ]);
+
+  const cur = FILTER_STATE.desk || 'all';
+  const shown = cur === 'all' ? d.items : d.items.filter(x => x.level === cur);
+  if (!shown.length){
+    $('deskBox').innerHTML = '<div class="empty" style="grid-column:1/-1">这个标签下没有图标</div>';
+    return;
+  }
+
+  const LV = {
+    caution: { label: '很久没用', cls: 'tag-caution' },
+    manual: { label: '最近在用', cls: 'tag-safe' },
+  };
+  $('deskBox').innerHTML = shown.map(x => {
+    const lv = LV[x.level] || LV.caution;
+    const when = x.last ? x.last : '查不到记录';
+    return `
+    <div class="bento-card">
+      <div class="b-head">
+        <div class="b-name">${esc(x.name)}</div>
+        <span class="tag ${lv.cls}">${lv.label}</span>
+      </div>
+      <div class="b-tags">
+        <span class="b-sub">最后使用 ${when}${x.runs ? ` · 共 ${x.runs} 次` : ''}</span>
+      </div>
+      <div class="b-why">${esc(x.why)}<br>${esc(x.action)}</div>
+      <div class="b-acts">
+        <button class="btn btn-ghost btn-sm" data-desklink="${esc(x.lnk)}">删掉图标</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+FILTER_PICKERS.desk = () => { if (lastDeskData) renderDesktop(lastDeskData); };
+$('btnDeskReload').onclick = loadDesktop;
+
 $('btnProjGo').onclick = runProject;
 $('btnProjPick').onclick = pickProjectFolder;
 $('projPath').addEventListener('keydown', (e) => { if (e.key === 'Enter') runProject(); });
@@ -1820,6 +1903,26 @@ document.addEventListener('click', (e) => {
     return;
   }
 
+  // 删桌面快捷方式：只动 .lnk，不碰软件本体
+  const dkEl = e.target.closest('[data-desklink]');
+  if (dkEl) {
+    e.stopPropagation();
+    const lnk = dkEl.dataset.desklink;
+    const nm = lnk.split('\\').pop().replace(/\.lnk$/i, '');
+    if (!confirm(`删掉桌面上的「${nm}」图标？\n\n这只是快捷方式，软件本身不会被卸载，随时能从开始菜单打开。`)) return;
+    dkEl.disabled = true;
+    dkEl.textContent = '删除中';
+    fetch('/api/desktop/remove', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lnk }),
+    }).then(r => r.json()).then(j => {
+      if (j.ok) { toast('已移到回收站'); lastDeskData = null; loadDesktop(); }
+      else { toast(j.reason || '删除失败'); dkEl.disabled = false; dkEl.textContent = '删掉图标'; }
+    }).catch(() => markOffline());
+    return;
+  }
+
   // 通用标签筛选：只重绘当前页
   const fEl = e.target.closest('[data-filter]');
   if (fEl) {
@@ -1870,7 +1973,7 @@ $('btnStop').onclick = async () => {
 // 哪些子页面属于同一个一级入口
 const PAGE_GROUP = {
   pageOverview: 'pageOverview', pageDiagnose: 'pageOverview',
-  pageJunk: 'pageClean', pageChat: 'pageClean', pageBig: 'pageClean', pageProject: 'pageClean',
+  pageJunk: 'pageClean', pageChat: 'pageClean', pageBig: 'pageClean', pageProject: 'pageClean', pageDesktop: 'pageClean',
   pageSpace: 'pageSpace',
   pageHistory: 'pageHistory',
   pageMemory: 'pageSystem', pageStartup: 'pageSystem', pagePower: 'pageSystem',
@@ -1889,6 +1992,7 @@ const TAB_GROUPS = {
     { id: 'pageChat', label: '聊天清理' },
     { id: 'pageBig', label: '巨型文件' },
     { id: 'pageProject', label: '项目瘦身' },
+    { id: 'pageDesktop', label: '桌面图标' },
   ],
   pageSystem: [
     { id: 'pageMemory', label: '运存' },
@@ -1930,6 +2034,7 @@ function showPage(id){
   if (target === 'pageDiagnose') loadDiagnose();
   if (target === 'pageChat') loadChat();
   if (target === 'pageHistory') loadHistory();
+  if (target === 'pageDesktop' && !lastDeskData) loadDesktop();
 }
 
 document.querySelectorAll('.nav-item').forEach(el => {
